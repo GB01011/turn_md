@@ -111,18 +111,63 @@ class DocumentParser:
         return md_content
 
     def parse_word(self, file_path):
-        """解析 Word 文件：保持底层XML树的段落和表格先后读取顺序"""
+        """解析 Word 文件：识别样式和格式（标题、列表、加粗、斜体等），转换为有格式的 Markdown"""
         filename = os.path.basename(file_path).replace('.docx', '')
         md_content = f"# {filename}\n\n"
         
         doc = docx.Document(file_path)
 
-        # 1. 遍历底层 XML 元素，确保生成的 Markdown 中，文本和表格的穿插顺序不乱
+        # 1. 遍历底层 XML 元素，识别样式和格式
         for block in doc.element.body:
             if isinstance(block, CT_P):
                 p = Paragraph(block, doc)
-                if p.text.strip():
-                    md_content += self._clean_text(p.text) + "\n\n"
+                
+                # 识别段落样式
+                style_name = p.style.name if p.style else ""
+                text_content = ""
+                
+                # 处理段落内的格式化文本（加粗、斜体、下划线等）
+                for run in p.runs:
+                    if not run.text.strip():
+                        text_content += run.text  # 保留空格
+                        continue
+                    
+                    formatted_text = run.text
+                    # 按优先级应用格式
+                    if run.bold:
+                        formatted_text = f"**{formatted_text}**"
+                    if run.italic:
+                        formatted_text = f"*{formatted_text}*"
+                    if run.underline:
+                        formatted_text = f"<u>{formatted_text}</u>"
+                    
+                    text_content += formatted_text
+                
+                if not text_content.strip():
+                    continue
+                
+                # 根据样式名称转换为 Markdown 格式（Word 内置样式名称）
+                if "Heading 1" in style_name:
+                    md_content += f"# {text_content.strip()}\n\n"
+                elif "Heading 2" in style_name:
+                    md_content += f"## {text_content.strip()}\n\n"
+                elif "Heading 3" in style_name:
+                    md_content += f"### {text_content.strip()}\n\n"
+                elif "Heading 4" in style_name:
+                    md_content += f"#### {text_content.strip()}\n\n"
+                elif "Heading 5" in style_name:
+                    md_content += f"##### {text_content.strip()}\n\n"
+                elif "Heading 6" in style_name:
+                    md_content += f"###### {text_content.strip()}\n\n"
+                elif "List" in style_name or "Bullet" in style_name:
+                    # 列表项（无序列表）
+                    md_content += f"- {text_content.strip()}\n"
+                elif "Title" in style_name:
+                    # 文档标题样式
+                    md_content += f"# {text_content.strip()}\n\n"
+                else:
+                    # 普通文本段落
+                    md_content += self._clean_text(text_content) + "\n\n"
             
             elif isinstance(block, CT_Tbl):
                 table = Table(block, doc)
